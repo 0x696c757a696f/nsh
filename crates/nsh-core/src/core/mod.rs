@@ -2382,6 +2382,10 @@ pub struct Core<M: TextEngine> {
     culling: Vec<Key>,
     /// One of them scrolled, or culled a view, since they were looked at.
     cull_dirty: bool,
+    /// A part of the page was once taken from where views in it may be
+    /// culled ([`Core::mark_culled_in`]): it may still be marked while no
+    /// scroll view culls.
+    culled_out: bool,
     /// Culled views were made in this round: their styles go out in
     /// another.
     cull_made: bool,

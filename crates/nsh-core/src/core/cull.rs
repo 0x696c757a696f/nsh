@@ -291,10 +291,14 @@ impl<M: TextEngine> Core<M> {
     /// taken from one, for where it is put next ([`Core::hold_here`]). A
     /// scroll view and a list keep what they hold back themselves.
     pub(super) fn mark_culled_in(&mut self, key: Key) {
+        if self.culling.is_empty() && !self.culled_out {
+            return;
+        }
         let node = &self.nodes[key as usize];
         if !node.created
             || !node.kind.is_container()
             || matches!(node.kind, Kind::Scroll | Kind::List)
+            || node.children.is_empty()
         {
             return;
         }
@@ -314,6 +318,7 @@ impl<M: TextEngine> Core<M> {
         }
         if k != NO_KEY {
             self.nodes[key as usize].prop_bits |= prop_bit::CULLED_IN;
+            self.culled_out = true;
         }
     }
 
