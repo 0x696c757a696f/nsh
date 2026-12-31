@@ -76,8 +76,14 @@ impl<M: TextEngine> Core<M> {
             // Put back, or moved: maybe to another window.
             self.smooth_stale |= self.smooth_windows;
             let created = node.created;
-            if node.prop_bits & prop_bit::WAITS_APART != 0 {
-                self.rejoin_paced(key);
+            let marks = node.prop_bits;
+            if marks & (prop_bit::WAITS_APART | prop_bit::CULLED_IN) != 0 {
+                if marks & prop_bit::CULLED_IN != 0 {
+                    self.hold_here(key);
+                }
+                if marks & prop_bit::WAITS_APART != 0 {
+                    self.rejoin_paced(key);
+                }
             }
             return created;
         }

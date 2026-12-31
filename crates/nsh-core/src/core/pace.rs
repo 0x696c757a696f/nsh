@@ -515,6 +515,11 @@ impl<M: TextEngine> Core<M> {
             let mut made_in_pass = false;
             let mut last_pos: Option<(Key, usize)> = None;
             for &(far, key) in &ranked {
+                // Found twice: it waited in what was moved
+                // ([`Core::hold_here`]).
+                if self.nodes[key as usize].created {
+                    continue;
+                }
                 if far > 0.0 {
                     if has_shown {
                         let id = self.nodes[key as usize].id;

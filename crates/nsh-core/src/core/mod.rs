@@ -260,6 +260,10 @@ mod prop_bit {
     /// Views in it wait to be made while it is out of the tree
     /// ([`super::Core::wait_apart`]): they wait again once it is put back.
     pub(super) const WAITS_APART: u8 = 64;
+    /// It was taken from where a scroll view may cull views in it
+    /// ([`super::Core::mark_culled_in`]): where it is put next looks for
+    /// them ([`super::Core::hold_here`]).
+    pub(super) const CULLED_IN: u8 = 128;
 }
 
 /// What a node's `pointer-events-*` classes and style say in a bit each

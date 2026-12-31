@@ -45,7 +45,9 @@
 
 use taffy::Position;
 
-use super::{Core, FrameGeometry, Key, Kind, NO_KEY, Origin, centers_content, scroll_extent};
+use super::{
+    Core, FrameGeometry, Key, Kind, NO_KEY, Origin, centers_content, prop_bit, scroll_extent,
+};
 use crate::{geometry::Bounds, mount::MountItem, ops::EventKind, text::TextEngine};
 
 /// How far around its viewport a scroll view mounts its content, in
@@ -268,6 +270,13 @@ impl<M: TextEngine> Core<M> {
             return false;
         }
         self.nodes[child as usize].culled = true;
+        self.culls_in(scope);
+        true
+    }
+
+    /// Scroll view `scope` has content that is held back: it is looked at
+    /// in this commit.
+    fn culls_in(&mut self, scope: Key) {
         if let Some(scroll) = self.nodes[scope as usize].scroll.as_mut()
             && !scroll.culls
         {
@@ -275,7 +284,72 @@ impl<M: TextEngine> Core<M> {
             self.culling.push(scope);
         }
         self.cull_dirty = true;
-        true
+    }
+
+    /// Made `key` leaves its parent, not to be released: marked when views
+    /// in it may be culled, in a scroll view that culls or in what was itself
+    /// taken from one, for where it is put next ([`Core::hold_here`]). A
+    /// scroll view and a list keep what they hold back themselves.
+    pub(super) fn mark_culled_in(&mut self, key: Key) {
+        let node = &self.nodes[key as usize];
+        if !node.created
+            || !node.kind.is_container()
+            || matches!(node.kind, Kind::Scroll | Kind::List)
+        {
+            return;
+        }
+        let mut k = node.parent;
+        while k != NO_KEY {
+            let node = &self.nodes[k as usize];
+            if node.prop_bits & prop_bit::CULLED_IN != 0 {
+                break;
+            }
+            if let Some(scroll) = node.scroll.as_ref() {
+                if scroll.culls {
+                    break;
+                }
+                return;
+            }
+            k = node.parent;
+        }
+        if k != NO_KEY {
+            self.nodes[key as usize].prop_bits |= prop_bit::CULLED_IN;
+        }
+    }
+
+    /// Made `key`, marked `prop_bit::CULLED_IN`, is put in a made parent.
+    /// The parents of the views culled in it are made already, so nothing
+    /// would hold those back anew: the scroll view it is in now culls them,
+    /// and without one they wait to be made (`pace.rs`).
+    #[cold]
+    pub(super) fn hold_here(&mut self, key: Key) {
+        self.nodes[key as usize].prop_bits &= !prop_bit::CULLED_IN;
+        if let Some(scope) = self.cull_scope(self.nodes[key as usize].parent) {
+            self.culls_in(scope);
+            return;
+        }
+        // As `uncull_subtree` walks it.
+        let mut stack = vec![key];
+        while let Some(parent) = stack.pop() {
+            self.flush_detached_node(parent);
+            for i in 0..self.nodes[parent as usize].children.len() {
+                let child = self.nodes[parent as usize].children[i];
+                let c = &self.nodes[child as usize];
+                if c.layout.is_none() || c.is_layout_root() || c.is_overlay() {
+                    continue;
+                }
+                if c.created {
+                    if c.kind.is_container() && c.kind != Kind::Scroll && c.list.is_none() {
+                        stack.push(child);
+                    }
+                } else if c.placeholder {
+                    self.ask_row(child);
+                } else if c.culled {
+                    let id = c.id;
+                    self.pace.waiting.push((child, id));
+                }
+            }
+        }
     }
 
     /// The frame of culled `key` and its subtree's, as

@@ -531,6 +531,7 @@ impl<M: TextEngine> Core<M> {
         if old_parent != NO_KEY {
             if old_parent != parent {
                 self.anchor_path_changed(child);
+                self.mark_culled_in(child);
             }
             self.unlink_inner(
                 child,
@@ -800,6 +801,7 @@ impl<M: TextEngine> Core<M> {
     pub(super) fn detach_from_view(&mut self, key: Key, emit_remove: bool) {
         let old_parent = self.nodes[key as usize].parent;
         self.input_bar_moves(key);
+        self.mark_culled_in(key);
         self.unlink(key, emit_remove);
         if (!self.containers.is_empty() || self.left_containers > 0) && old_parent != NO_KEY {
             self.container_detached(key, old_parent);

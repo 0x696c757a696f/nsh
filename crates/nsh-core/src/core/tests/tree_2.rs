@@ -761,6 +761,181 @@ fn a_waiting_view_whose_parent_is_released_is_not_made() {
     drain_paced_without(&mut c, view);
 }
 
+/// Takes wrapper 4 of [`culled_rows`] (rows of 50 points, some of them held
+/// back) out of its scroll view, which goes, and puts it in `home`, made by
+/// `ops`.
+fn moved_rows(home: NodeId, ops: Vec<Op>) -> Core<FakeEngine> {
+    let mut c = culled_rows(40, 50.0);
+    apply(&mut c, ops);
+    apply(
+        &mut c,
+        vec![
+            Op::Insert {
+                parent: home,
+                child: 4,
+                before: None,
+            },
+            Op::Remove {
+                parent: ROOT_ID,
+                child: 2,
+            },
+        ],
+    );
+    settle_paced(&mut c);
+    c
+}
+
+/// Commits until no view waits.
+fn settle_paced(c: &mut Core<FakeEngine>) {
+    for _ in 0..200 {
+        c.commit();
+        if !c.has_paced_mounts() {
+            return;
+        }
+    }
+    panic!("views still wait");
+}
+
+/// Which rows of [`culled_rows`] have their views.
+fn made_rows(c: &Core<FakeEngine>) -> Vec<bool> {
+    (0..40u32)
+        .map(|i| c.nodes[c.key(10 + 2 * i).unwrap() as usize].created)
+        .collect()
+}
+
+/// Creates scroll view `id`, of height 100, in the root.
+fn scroll_of_100(id: NodeId) -> Vec<Op> {
+    vec![
+        Op::Create {
+            id,
+            tag: Tag::Scroll,
+        },
+        style_op(id, &[("height", StyleValue::Number(100.0))]),
+        Op::Insert {
+            parent: ROOT_ID,
+            child: id,
+            before: None,
+        },
+    ]
+}
+
+#[test]
+fn rows_held_back_are_made_in_another_scroll_view_as_it_scrolls() {
+    // Content handed from one scroll view to the next, as a page is laid
+    // out for another window size: the new one makes none of it anew, so it
+    // holds nothing back itself, yet has rows to make as they come near.
+    let mut c = moved_rows(6, scroll_of_100(6));
+    assert!(!made_rows(&c)[39]);
+    c.set_scroll_offset(6, point(Points::ZERO, Points(1900.0)), 0);
+    settle_paced(&mut c);
+    assert!(
+        made_rows(&c)[36..].iter().all(|&made| made),
+        "{:?}",
+        made_rows(&c)
+    );
+}
+
+#[test]
+fn rows_held_back_are_made_outside_a_scroll_view() {
+    let c = moved_rows(ROOT_ID, vec![]);
+    assert!(
+        made_rows(&c).iter().all(|&made| made),
+        "{:?}",
+        made_rows(&c)
+    );
+}
+
+#[test]
+fn rows_held_back_are_made_after_they_were_kept_out_of_the_tree() {
+    // Taken out, put in a view that is out of the tree itself, and back
+    // with it: no scroll view culls any of it on the way.
+    let mut c = culled_rows(40, 50.0);
+    let mut ops = vec![Op::Remove {
+        parent: 2,
+        child: 4,
+    }];
+    ops.extend([
+        Op::Create {
+            id: 6,
+            tag: Tag::View,
+        },
+        Op::Insert {
+            parent: ROOT_ID,
+            child: 6,
+            before: None,
+        },
+    ]);
+    apply(&mut c, ops);
+    settle_paced(&mut c);
+    apply(
+        &mut c,
+        vec![
+            Op::Remove {
+                parent: ROOT_ID,
+                child: 6,
+            },
+            Op::Insert {
+                parent: 6,
+                child: 4,
+                before: None,
+            },
+        ],
+    );
+    settle_paced(&mut c);
+    assert!(!made_rows(&c)[39]);
+    apply(
+        &mut c,
+        vec![Op::Insert {
+            parent: ROOT_ID,
+            child: 6,
+            before: None,
+        }],
+    );
+    settle_paced(&mut c);
+    assert!(
+        made_rows(&c).iter().all(|&made| made),
+        "{:?}",
+        made_rows(&c)
+    );
+}
+
+#[test]
+fn a_part_of_kept_content_makes_what_it_holds_back() {
+    // The wrapper is out of the tree and gives a row's worth of it away:
+    // the part was in no scroll view when it moved, but its views were held
+    // back in one.
+    let mut c = core();
+    let mut ops = scroll_of_100(2);
+    ops.extend(child_view(4, 2, 2000.0, &[]));
+    ops.extend(child_view(6, 4, 2000.0, &[]));
+    for i in 0..40u32 {
+        ops.extend(child_view(10 + 2 * i, 6, 50.0, &[]));
+    }
+    apply(&mut c, ops);
+    settle_paced(&mut c);
+    assert!(!made_rows(&c)[39]);
+    apply(
+        &mut c,
+        vec![
+            Op::Remove {
+                parent: 2,
+                child: 4,
+            },
+            Op::Insert {
+                parent: ROOT_ID,
+                child: 6,
+                before: None,
+            },
+        ],
+    );
+    settle_paced(&mut c);
+    assert!(
+        made_rows(&c).iter().all(|&made| made),
+        "{:?}",
+        made_rows(&c)
+    );
+}
+
 #[test]
 fn content_culling_turned_back_on_gives_up_far_rows() {
     let mut c = core();
